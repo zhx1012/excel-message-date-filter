@@ -95,6 +95,7 @@ python -m uvicorn main:app --host 127.0.0.1 --port 8000
 运行测试：
 
 ```sh
+python -m pip install -r requirements-test.txt
 python -m unittest discover -s tests -v
 ```
 
@@ -103,6 +104,8 @@ python -m unittest discover -s tests -v
 ```text
 main.py                  FastAPI 页面与上传、筛选、下载接口
 excel_processor.py       Excel 读取、日期识别、筛选和结果生成
+requirements.txt        应用运行依赖
+requirements-test.txt   应用和测试依赖
 static/index.html        页面结构与使用说明
 static/app.js            上传、日期选择、预览和下载交互
 static/styles.css        响应式 Apple 风格界面
