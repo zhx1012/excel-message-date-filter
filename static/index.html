@@ -7,7 +7,7 @@
     <title>留言日期筛选台</title>
     <link rel="icon" href="/static/favicon.svg?v=20261212-icon" type="image/svg+xml" />
     <link rel="stylesheet" href="/static/styles.css?v=20261212-unified-2" />
-    <script src="/static/app.js?v=20261212-help" defer></script>
+    <script src="/static/app.js?v=20261214-local-csv" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -24,7 +24,7 @@
           </svg>
           <span>使用说明</span>
         </button>
-        <span class="privacy-note"><span class="status-dot"></span>文件临时处理</span>
+        <span class="privacy-note"><span class="status-dot"></span>仅浏览器本地处理</span>
       </div>
     </header>
 
@@ -43,8 +43,8 @@
             <li class="help-step">
               <span class="help-step-number" aria-hidden="true">01</span>
               <div>
-                <h3>上传 Excel 表格</h3>
-                <p>拖入文件或点击“选择文件”。支持 .xlsx、.xlsm、.xls，单次最多 20 份，每份不超过 25 MB。</p>
+                <h3>选择 Excel 表格</h3>
+                <p>拖入文件或点击“选择文件”。表格仅在当前浏览器读取，不会上传到服务器。支持 .xlsx、.xlsm、.xls、.csv，单次最多 20 份，每份不超过 25 MB。</p>
               </div>
             </li>
             <li class="help-step">
@@ -75,7 +75,8 @@
             <ul>
               <li>“下载全部结果”会为每份原文件逐个发起独立下载，不会打包成 ZIP。浏览器询问是否允许多个下载时，请选择允许。</li>
               <li>无法识别日期的记录会跳过，并在结果中显示跳过数量。Excel 日期单元格、日期序列和常见日期文本均可识别。</li>
-              <li>上传的表格会发送到运行本工具的服务器处理。筛选结果临时保存 1 小时，容器重启后也会清除。</li>
+              <li>CSV 支持 UTF-8（含 BOM）、UTF-16 和常见中文 GB18030 编码；CSV 筛选结果会生成新的 .xlsx 文件。</li>
+              <li>表格仅由当前浏览器读取、筛选和生成；文件内容不会上传到服务器，也不会调用 AI 或第三方处理服务。页面刷新或关闭后，浏览器中的临时结果会清除。</li>
               <li>原文件不会被覆盖。结果为新建的 .xlsx 文件，不保留原表格样式、宏或公式定义，公式单元格使用文件中已保存的计算值。</li>
             </ul>
           </section>
@@ -93,11 +94,11 @@
           <p class="hero-kicker">Excel 留言筛选</p>
           <h1 id="page-title">按日期，找到<br />需要的留言。</h1>
           <p class="hero-description">
-            上传一份或多份表格，设置日期范围。筛选结果会按原文件分别生成，支持逐份下载。
+            在浏览器中选择一份或多份表格，设置日期范围。本地生成的筛选结果按原文件分别下载。
           </p>
         </div>
         <div class="workflow-legend" aria-label="筛选流程">
-          <span><b>01</b> 上传表格</span>
+          <span><b>01</b> 选择表格</span>
           <i aria-hidden="true"></i>
           <span><b>02</b> 设置时段</span>
           <i aria-hidden="true"></i>
@@ -152,14 +153,14 @@
           <button id="filterButton" class="button button-primary" type="button" disabled>
             筛选并预览
           </button>
-          <p class="expiry-note">生成的结果会在 1 小时后自动清理。</p>
+          <p class="expiry-note">表格仅在本机浏览器中处理，关闭页面后临时结果会清除。</p>
         </aside>
 
         <section class="file-panel" aria-labelledby="files-title">
           <div class="panel-heading file-panel-heading">
             <div>
-              <h2 id="files-title">选择 Excel 文件</h2>
-              <p>可同时上传多份表格</p>
+              <h2 id="files-title">选择 Excel 或 CSV 文件</h2>
+              <p>可同时选择多份 Excel 或 CSV，本地处理不上传文件</p>
             </div>
             <button id="clearFilesButton" class="text-button" type="button" hidden>清空</button>
           </div>
@@ -168,7 +169,7 @@
             id="fileInput"
             class="visually-hidden"
             type="file"
-            accept=".xlsx,.xlsm,.xls"
+            accept=".xlsx,.xlsm,.xls,.csv"
             multiple
           />
           <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-describedby="upload-note">
@@ -183,7 +184,7 @@
             </div>
             <button id="chooseFilesButton" class="button button-secondary" type="button">选择文件</button>
           </div>
-          <p id="upload-note" class="upload-note">支持 .xlsx、.xlsm、.xls，每份不超过 25 MB，最多 20 份。</p>
+          <p id="upload-note" class="upload-note">支持 .xlsx、.xlsm、.xls、.csv，每份不超过 25 MB，最多 20 份。</p>
 
           <div id="statusMessage" class="status-message" role="status" aria-live="polite" hidden></div>
           <div id="fileConfigurations" class="file-configurations" aria-live="polite"></div>

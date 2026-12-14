@@ -1,6 +1,6 @@
 const MAX_FILES = 20;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const ACCEPTED_EXTENSIONS = new Set([".xlsx", ".xlsm", ".xls"]);
+const ACCEPTED_EXTENSIONS = new Set([".xlsx", ".xlsm", ".xls", ".csv"]);
 
 const fileInput = document.querySelector("#fileInput");
 const dropZone = document.querySelector("#dropZone");
@@ -156,7 +156,7 @@ function setSelectedFiles(files) {
   if (errors.length) {
     showStatus(errors.join(" "), "error");
   } else if (!selectedFiles.length) {
-    showStatus("请选择 Excel 文件后开始。", "info");
+    showStatus("请选择 Excel 或 CSV 文件后开始。", "info");
   } else {
     hideStatus();
   }
@@ -174,18 +174,12 @@ async function inspectSelectedFiles() {
   renderFileConfigurations();
   updateFileControls();
   updateFilterButton();
-  showStatus("正在读取工作表和表头…", "loading");
-
-  const formData = new FormData();
-  selectedFiles.forEach((file) => formData.append("files", file));
+    showStatus("正在本地读取工作表、表头和 CSV 内容…", "loading");
 
   try {
-    const response = await fetch("/api/inspect", { method: "POST", body: formData });
-    const payload = await response.json();
-    if (!response.ok) {
-      throw new Error(getErrorMessage(payload));
-    }
-    inspectedFiles = payload.files;
+    inspectedFiles = await runLocalTask("inspect", { files: selectedFiles }, (progress) => {
+      showStatus(`正在本地读取第 ${progress.current} / ${progress.total} 份表格…`, "loading");
+    });
     renderFileConfigurations();
     const failedFiles = inspectedFiles.filter((file) => file.error);
     if (failedFiles.length) {
@@ -194,7 +188,7 @@ async function inspectSelectedFiles() {
         "error",
       );
     } else {
-      showStatus("文件已读取。请确认每个工作表的表头行和日期列。", "success");
+      showStatus("文件已在本地读取。请确认每个工作表的表头行和日期列。", "success");
     }
   } catch (error) {
     showStatus(error.message || "读取文件失败，请重试。", "error");
@@ -204,6 +198,35 @@ async function inspectSelectedFiles() {
     updateFileControls();
     updateFilterButton();
   }
+}
+
+function runLocalTask(task, payload, onProgress) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker("/static/processor-worker.js");
+    const fileResults = [];
+
+    worker.addEventListener("message", (event) => {
+      const message = event.data;
+      if (message.type === "progress") {
+        onProgress?.(message);
+      } else if (message.type === "file-result") {
+        fileResults[message.result.file_index] = message.result;
+      } else if (message.type === "complete") {
+        worker.terminate();
+        resolve(fileResults);
+      } else if (message.type === "fatal") {
+        worker.terminate();
+        reject(new Error(message.message));
+      }
+    });
+
+    worker.addEventListener("error", () => {
+      worker.terminate();
+      reject(new Error("本地处理程序启动失败，请刷新页面后重试。"));
+    }, { once: true });
+
+    worker.postMessage({ task, ...payload });
+  });
 }
 
 function renderFileConfigurations() {
@@ -335,35 +358,39 @@ async function filterSelectedFiles() {
   }
 
   isFiltering = true;
-  processedResults = [];
-  resultsPanel.hidden = true;
+  clearResults();
   updateFilterButton();
-  showStatus("正在筛选留言并生成结果…", "loading");
-
-  const formData = new FormData();
-  selectedFiles.forEach((file) => formData.append("files", file));
-  formData.append("start_date", startDateTime);
-  formData.append("end_date", endDateTime);
-  formData.append("selections", JSON.stringify(selections));
+  showStatus("正在浏览器本地筛选并生成结果…", "loading");
 
   try {
-    const response = await fetch("/api/filter", { method: "POST", body: formData });
-    const payload = await response.json();
-    if (!response.ok) {
-      throw new Error(getErrorMessage(payload));
-    }
-    processedResults = payload.results || [];
-    renderResults(payload.errors || []);
+    const fileResults = await runLocalTask("filter", {
+      files: selectedFiles,
+      selections,
+      startDateTime,
+      endDateTime,
+    }, (progress) => {
+      showStatus(`正在本地筛选第 ${progress.current} / ${progress.total} 份表格…`, "loading");
+    });
+    const errors = fileResults.filter((result) => result.error);
+    processedResults = fileResults
+      .filter((result) => result.outputBytes)
+      .map((result) => {
+        const blob = new Blob([result.outputBytes], {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        });
+        return { ...result, blob, objectUrl: URL.createObjectURL(blob) };
+      });
+    renderResults(errors);
     if (processedResults.length) {
-      const errorCount = payload.errors?.length || 0;
+      const errorCount = errors.length;
       showStatus(
         errorCount
           ? `已生成 ${processedResults.length} 份结果，另有 ${errorCount} 份文件未能处理。`
-          : `筛选完成，已生成 ${processedResults.length} 份独立结果。`,
+          : `本地筛选完成，已生成 ${processedResults.length} 份独立结果。`,
         errorCount ? "error" : "success",
       );
     } else {
-      showStatus(getProcessingErrors(payload.errors), "error");
+      showStatus(getProcessingErrors(errors), "error");
     }
   } catch (error) {
     showStatus(error.message || "筛选失败，请检查设置后重试。", "error");
@@ -396,7 +423,7 @@ function renderResults(errors) {
     const errorBlock = document.createElement("div");
     errorBlock.className = "status-message is-error";
     errorBlock.textContent = errors
-      .map((error) => `${error.filename}（${error.message}）`)
+      .map((error) => `${error.filename}（${error.error}）`)
       .join(" ");
     resultFiles.append(errorBlock);
   }
@@ -473,7 +500,7 @@ async function downloadAllResults() {
 
 function triggerDownload(result) {
   const anchor = document.createElement("a");
-  anchor.href = result.download_url;
+  anchor.href = result.objectUrl;
   anchor.download = result.download_filename;
   anchor.rel = "noopener";
   document.body.append(anchor);
@@ -638,6 +665,11 @@ function formatDateTime(value) {
 }
 
 function clearResults() {
+  for (const result of processedResults) {
+    if (result.objectUrl) {
+      URL.revokeObjectURL(result.objectUrl);
+    }
+  }
   processedResults = [];
   resultsPanel.hidden = true;
   resultFiles.replaceChildren();
@@ -660,18 +692,11 @@ function hideStatus() {
   statusMessage.className = "status-message";
 }
 
-function getErrorMessage(payload) {
-  if (typeof payload.detail === "string") {
-    return payload.detail;
-  }
-  return "请求失败，请检查文件和日期设置后重试。";
-}
-
 function getProcessingErrors(errors = []) {
   if (!errors.length) {
     return "没有生成结果，请确认至少选中一个工作表。";
   }
-  return errors.map((error) => `${error.filename}（${error.message}）`).join(" ");
+  return errors.map((error) => `${error.filename}（${error.error}）`).join(" ");
 }
 
 function formatSize(bytes) {
